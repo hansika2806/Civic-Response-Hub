@@ -1,6 +1,7 @@
 package org.civicresponse.hub.service;
 
 import java.util.List;
+import java.util.Map;
 import java.time.Duration;
 import org.civicresponse.hub.api.AnalyticsSummary;
 import org.civicresponse.hub.api.IncidentResponse;
@@ -41,7 +42,7 @@ public class TriageClient {
         try {
             AnalyticsSummary result = client.post()
                     .uri("/api/analytics/summary")
-                    .body(new AnalyticsRequest(incidents))
+                    .body(Map.of("incidents", incidents))
                     .retrieve()
                     .body(AnalyticsSummary.class);
             if (result != null) return result;
@@ -53,5 +54,4 @@ public class TriageClient {
 
     public record ClassificationRequest(String title, String description, String category, String location) {}
     public record Classification(String priority, List<String> tags, String summary) {}
-    public record AnalyticsRequest(List<IncidentResponse> incidents) {}
 }
