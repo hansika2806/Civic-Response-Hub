@@ -78,6 +78,15 @@ For the AWS bootstrap password, use 12–72 letters, numbers, hyphens, or unders
 
 Spring Boot enforces these roles on API requests. Angular hides staff controls from residents, and the public board and live events omit staff-only notes and assignments. Login uses a server-side session with CSRF protection; passwords are stored as BCrypt hashes.
 
+### First-run role setup
+
+1. Start Spring Boot with `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` set in that terminal. Use the same values to sign in; there is no shared default admin password.
+2. Open the app at `http://localhost:4200` and choose **Sign in**. After signing in as the administrator, choose **Manage staff** to create staff accounts.
+3. Staff members sign in with the account created for them. Their report cards show status, assignment, and staff-note controls.
+4. Residents can choose **Sign in → Create a resident account** to get a **My reports** filter. Reporting without an account remains available.
+
+The bootstrap admin is created only when its email is not already present. With the default in-memory H2 database, users and reports are cleared whenever Spring Boot stops, so set the bootstrap variables again on the next start.
+
 Allowed statuses are `REPORTED`, `ACKNOWLEDGED`, `IN_PROGRESS`, and `RESOLVED`. Categories are `ROADS`, `LIGHTING`, `WATER`, `WASTE`, `PARKS`, and `OTHER`.
 
 ## AWS deployment
