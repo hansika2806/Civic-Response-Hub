@@ -3,10 +3,10 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { IncidentApiService } from './incident-api.service';
 import { AnalyticsSummary, Incident, IncidentCategory, IncidentDraft, IncidentEvent, IncidentPriority, IncidentStatus } from './incident.model';
 
-type BoardFilter = 'ALL' | IncidentStatus;
+type BoardFilter = 'ALL' | 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
 
 @Component({
-  selector: 'civic-root',
+  selector: 'cornerdesk-root',
   standalone: true,
   imports: [ReactiveFormsModule],
   templateUrl: './app.html',
@@ -19,24 +19,28 @@ export class AppComponent implements OnInit {
   submitting = false;
   connection: 'connecting' | 'live' | 'offline' = 'connecting';
   activeFilter: BoardFilter = 'ALL';
+  categoryFilter: IncidentCategory | 'ALL' = 'ALL';
+  searchQuery = '';
   toast = '';
-  lastActivity = 'Waiting for the first report';
+
   readonly categories: { value: IncidentCategory; label: string }[] = [
-    { value: 'ROADS', label: 'Roads & sidewalks' },
+    { value: 'ROADS', label: 'Roads & pavements' },
     { value: 'LIGHTING', label: 'Street lighting' },
     { value: 'WATER', label: 'Water & drainage' },
     { value: 'WASTE', label: 'Waste & sanitation' },
-    { value: 'PARKS', label: 'Parks & public spaces' },
+    { value: 'PARKS', label: 'Parks & trees' },
     { value: 'OTHER', label: 'Something else' },
   ];
+
   readonly filters: { value: BoardFilter; label: string }[] = [
-    { value: 'ALL', label: 'All reports' },
-    { value: 'REPORTED', label: 'New' },
-    { value: 'ACKNOWLEDGED', label: 'Acknowledged' },
-    { value: 'IN_PROGRESS', label: 'In progress' },
-    { value: 'RESOLVED', label: 'Resolved' },
+    { value: 'ALL', label: 'Everything' },
+    { value: 'OPEN', label: 'Open' },
+    { value: 'IN_PROGRESS', label: 'Being handled' },
+    { value: 'RESOLVED', label: 'Sorted' },
   ];
+
   readonly statuses: IncidentStatus[] = ['REPORTED', 'ACKNOWLEDGED', 'IN_PROGRESS', 'RESOLVED'];
+
   readonly form = this.formBuilder.nonNullable.group({
     title: ['', [Validators.required, Validators.maxLength(120)]],
     description: ['', [Validators.required, Validators.maxLength(2000)]],
@@ -44,6 +48,7 @@ export class AppComponent implements OnInit {
     location: ['', [Validators.required, Validators.maxLength(180)]],
     reporterName: [''],
   });
+
   private readonly editors: Record<string, { assignedTo: string; staffNote: string }> = {};
 
   constructor(private readonly api: IncidentApiService, private readonly formBuilder: FormBuilder) {}
@@ -55,20 +60,32 @@ export class AppComponent implements OnInit {
   }
 
   get visibleIncidents(): Incident[] {
-    if (this.activeFilter === 'ALL') return this.incidents;
-    return this.incidents.filter((incident) => incident.status === this.activeFilter);
+    const query = this.searchQuery.trim().toLocaleLowerCase();
+    return this.incidents.filter((incident) => {
+      const matchesStatus = this.matchesStatus(incident);
+      const matchesCategory = this.categoryFilter === 'ALL' || incident.category === this.categoryFilter;
+      const searchable = [incident.title, incident.description, incident.location,
+        incident.assignedTo ?? '', this.categoryLabel(incident.category)].join(' ').toLocaleLowerCase();
+      return matchesStatus && matchesCategory && (!query || searchable.includes(query));
+    });
   }
 
-  get highPriorityCount(): number {
-    return this.incidents.filter((incident) => incident.priority === 'HIGH' || incident.priority === 'URGENT').length;
+  get urgentCount(): number {
+    return this.incidents.filter((incident) => incident.priority === 'URGENT').length;
   }
 
   selectFilter(filter: BoardFilter): void {
     this.activeFilter = filter;
   }
 
+  selectCategory(event: Event): void {
+    this.categoryFilter = (event.target as HTMLSelectElement).value as IncidentCategory | 'ALL';
+  }
+
   countFor(filter: BoardFilter): number {
-    return filter === 'ALL' ? this.incidents.length : this.incidents.filter((incident) => incident.status === filter).length;
+    if (filter === 'ALL') return this.incidents.length;
+    if (filter === 'OPEN') return this.incidents.filter((incident) => incident.status === 'REPORTED' || incident.status === 'ACKNOWLEDGED').length;
+    return this.incidents.filter((incident) => incident.status === filter).length;
   }
 
   editorFor(incident: Incident): { assignedTo: string; staffNote: string } {
@@ -89,12 +106,15 @@ export class AppComponent implements OnInit {
       next: (incident) => {
         this.mergeIncident(incident);
         this.form.reset({ title: '', description: '', category: 'ROADS', location: '', reporterName: '' });
-        this.showToast('Report added to the response board.');
+        this.activeFilter = 'ALL';
+        this.categoryFilter = 'ALL';
+        this.searchQuery = '';
+        this.showToast('Added to the neighborhood list.');
         this.refreshSummary();
         this.submitting = false;
       },
       error: () => {
-        this.showToast('Could not submit the report. Check that the API is running.');
+        this.showToast('Could not send the report. Check that the services are running.');
         this.submitting = false;
       },
     });
@@ -105,7 +125,7 @@ export class AppComponent implements OnInit {
     this.api.update(incident.id, { status }).subscribe({
       next: (updated) => {
         this.mergeIncident(updated);
-        this.showToast(`Report moved to ${this.statusLabel(updated.status).toLowerCase()}.`);
+        this.showToast(`Status changed to “${this.statusLabel(updated.status)}”.`);
         this.refreshSummary();
       },
       error: () => this.showToast('Status update failed. Please try again.'),
@@ -117,26 +137,34 @@ export class AppComponent implements OnInit {
     this.api.update(incident.id, { assignedTo: editor.assignedTo, staffNote: editor.staffNote }).subscribe({
       next: (updated) => {
         this.mergeIncident(updated);
-        this.showToast('Assignment details saved.');
+        this.showToast('Staff note saved.');
       },
-      error: () => this.showToast('Could not save assignment details.'),
+      error: () => this.showToast('Could not save the staff note.'),
     });
   }
 
   statusLabel(status: IncidentStatus): string {
-    return { REPORTED: 'New', ACKNOWLEDGED: 'Acknowledged', IN_PROGRESS: 'In progress', RESOLVED: 'Resolved' }[status];
+    return { REPORTED: 'New', ACKNOWLEDGED: 'Acknowledged', IN_PROGRESS: 'Being handled', RESOLVED: 'Sorted' }[status];
   }
 
   categoryLabel(category: IncidentCategory): string {
-    return this.categories.find((item) => item.value === category)?.label ?? 'Community issue';
+    return this.categories.find((item) => item.value === category)?.label ?? 'Other';
+  }
+
+  categoryCode(category: IncidentCategory): string {
+    return { ROADS: 'RD', LIGHTING: 'LT', WATER: 'WT', WASTE: 'WS', PARKS: 'PK', OTHER: 'OT' }[category];
   }
 
   priorityLabel(priority: IncidentPriority): string {
-    return priority.charAt(0) + priority.slice(1).toLowerCase();
+    return { LOW: 'Low', MEDIUM: 'Standard', HIGH: 'High', URGENT: 'Urgent' }[priority];
   }
 
   formatTime(value: string): string {
     return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+  }
+
+  shortReference(id: string): string {
+    return id.slice(0, 6).toUpperCase();
   }
 
   refresh(): void {
@@ -149,9 +177,15 @@ export class AppComponent implements OnInit {
       },
       error: () => {
         this.loading = false;
-        this.showToast('The API is offline. Start Spring Boot to load reports.');
+        this.showToast('The report list is unavailable. Check that Spring Boot is running.');
       },
     });
+  }
+
+  private matchesStatus(incident: Incident): boolean {
+    if (this.activeFilter === 'ALL') return true;
+    if (this.activeFilter === 'OPEN') return incident.status === 'REPORTED' || incident.status === 'ACKNOWLEDGED';
+    return incident.status === this.activeFilter;
   }
 
   private refreshSummary(): void {
@@ -163,7 +197,6 @@ export class AppComponent implements OnInit {
 
   private onLiveEvent(event: IncidentEvent): void {
     this.mergeIncident(event.incident);
-    this.lastActivity = event.type === 'incident.created' ? 'A new community report arrived' : 'A report was updated by staff';
     this.refreshSummary();
   }
 

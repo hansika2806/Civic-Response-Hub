@@ -1,6 +1,6 @@
-# Civic Response Hub
+# Cornerdesk
 
-A real-time community issue reporting and response dashboard built with Angular, Spring Boot, Django, Maven, Jenkins, Ansible, and AWS.
+A real-time neighborhood issue log and response board built with Angular, Spring Boot, Django, Maven, Jenkins, Ansible, and AWS.
 
 Residents can report local issues. Dispatchers can assign work and update status. The board refreshes immediately over WebSockets. Spring Boot owns incident records; Django provides lightweight text triage and analytics.
 
