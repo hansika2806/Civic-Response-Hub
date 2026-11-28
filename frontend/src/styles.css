@@ -1,5 +1,5 @@
 * { box-sizing: border-box; }
-html { min-width: 320px; scroll-behavior: smooth; background: #f1eee6; }
-body { min-width: 320px; margin: 0; background: #f1eee6; font-family: 'Segoe UI', Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+html { min-width: 320px; scroll-behavior: smooth; background: #f7f7f1; }
+body { min-width: 320px; margin: 0; background: #f7f7f1; font-family: 'Segoe UI', Arial, sans-serif; line-height: 1.5; -webkit-font-smoothing: antialiased; }
 button, input, textarea, select { font: inherit; }
-::selection { color: #252a25; background: #e8c6b8; }
+::selection { color: #171915; background: #dfff5d; }
