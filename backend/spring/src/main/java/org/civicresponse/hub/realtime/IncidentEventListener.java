@@ -14,6 +14,6 @@ public class IncidentEventListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void publishAfterCommit(IncidentChangedEvent event) {
-        webSocketHandler.publish(event.type(), event.incident());
+        webSocketHandler.publish(event.type(), event.incident().publicView());
     }
 }

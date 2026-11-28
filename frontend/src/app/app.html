@@ -10,10 +10,53 @@
       <i></i>
       {{ connection === 'live' ? 'Updates live' : connection === 'offline' ? 'Reconnecting' : 'Connecting' }}
     </div>
+    @if (currentUser) {
+      <div class="account-chip"><strong>{{ currentUser.displayName }}</strong><span>{{ roleLabel }}</span></div>
+      @if (isAdmin) { <button class="auth-toggle" type="button" (click)="toggleAdmin()">{{ adminOpen ? 'Close staff' : 'Manage staff' }}</button> }
+      <button class="auth-toggle" type="button" (click)="logout()">Sign out</button>
+    } @else {
+      <button class="auth-toggle" type="button" (click)="openAuth('login')">Sign in</button>
+    }
     <a class="masthead-action" href="#report-form"><span aria-hidden="true">+</span> Add a report</a>
   </header>
 
   <main class="page">
+    @if (authOpen) {
+      <section class="account-panel" aria-labelledby="account-title">
+        <div class="account-intro">
+          <p class="section-label">YOUR CORNERDESK ACCOUNT</p>
+          <h2 id="account-title">{{ authMode === 'login' ? 'Welcome back.' : 'Join your neighbours.' }}</h2>
+          <p>Residents can follow the board. Staff sign in to update reports; staff accounts come from an administrator.</p>
+        </div>
+        <div class="account-form-wrap">
+          @if (authMode === 'login') {
+            <form class="account-form" [formGroup]="loginForm" (ngSubmit)="login()" novalidate>
+              <label for="login-email">Email</label>
+              <input id="login-email" type="email" formControlName="email" autocomplete="username" placeholder="you@example.com">
+              <label for="login-password">Password</label>
+              <input id="login-password" type="password" formControlName="password" autocomplete="current-password" placeholder="Your password">
+              @if (authError) { <p class="form-error" role="alert">{{ authError }}</p> }
+              <button class="panel-submit" type="submit" [disabled]="authBusy">{{ authBusy ? 'Signing in…' : 'Sign in' }}</button>
+              <p class="account-switch">New to Cornerdesk? <button type="button" (click)="openAuth('register')">Create a resident account</button></p>
+            </form>
+          } @else {
+            <form class="account-form" [formGroup]="registerForm" (ngSubmit)="registerResident()" novalidate>
+              <label for="register-name">Your name</label>
+              <input id="register-name" type="text" formControlName="displayName" autocomplete="name" placeholder="How neighbours know you">
+              <label for="register-email">Email</label>
+              <input id="register-email" type="email" formControlName="email" autocomplete="email" placeholder="you@example.com">
+              <label for="register-password">Password <span>10 characters or more</span></label>
+              <input id="register-password" type="password" formControlName="password" autocomplete="new-password" placeholder="Choose a password">
+              @if (authError) { <p class="form-error" role="alert">{{ authError }}</p> }
+              <button class="panel-submit" type="submit" [disabled]="authBusy">{{ authBusy ? 'Creating account…' : 'Create resident account' }}</button>
+              <p class="account-switch">Already have an account? <button type="button" (click)="openAuth('login')">Sign in</button></p>
+            </form>
+          }
+        </div>
+        <button class="panel-close" type="button" aria-label="Close account panel" (click)="closeAuth()">×</button>
+      </section>
+    }
+
     <section class="intro">
       <div class="intro-main">
         <div class="kicker"><span>FIELD NOTES</span><i></i><span>YOUR NEIGHBOURHOOD</span></div>
@@ -43,6 +86,39 @@
       }
     </section>
 
+    @if (isAdmin && adminOpen) {
+      <section class="admin-panel" aria-labelledby="staff-title">
+        <div class="admin-heading">
+          <div><p class="section-label">ADMIN DESK</p><h2 id="staff-title">Staff accounts</h2></div>
+          <p>Only administrators can issue staff access.</p>
+        </div>
+        <div class="admin-content">
+          <form class="staff-create-form" [formGroup]="staffForm" (ngSubmit)="createStaff()" novalidate>
+            <label for="staff-name">Staff name</label>
+            <input id="staff-name" type="text" formControlName="displayName" autocomplete="name" placeholder="Name">
+            <label for="staff-email">Work email</label>
+            <input id="staff-email" type="email" formControlName="email" autocomplete="email" placeholder="name@civic.gov">
+            <label for="staff-password">Temporary password <span>10+ characters</span></label>
+            <input id="staff-password" type="password" formControlName="password" autocomplete="new-password" placeholder="Set an initial password">
+            <button class="panel-submit" type="submit">Create staff account</button>
+            @if (staffMessage) { <p class="staff-message" role="status">{{ staffMessage }}</p> }
+          </form>
+          <div class="staff-list-wrap">
+            <h3>On the response team <span>{{ staffAccounts.length }}</span></h3>
+            @if (staffAccounts.length) {
+              <ul class="staff-list">
+                @for (account of staffAccounts; track account.id) {
+                  <li><span class="staff-initials">{{ account.displayName.slice(0, 1).toUpperCase() }}</span><span><strong>{{ account.displayName }}</strong><small>{{ account.email }}</small></span></li>
+                }
+              </ul>
+            } @else {
+              <p class="staff-empty">No staff accounts yet. Add the first response teammate.</p>
+            }
+          </div>
+        </div>
+      </section>
+    }
+
     <div class="workspace">
       <section class="board" id="board" aria-labelledby="board-title">
         <div class="board-heading">
@@ -68,7 +144,7 @@
         </div>
 
         <nav class="status-tabs" aria-label="Filter reports by status" role="tablist">
-          @for (filter of filters; track filter.value) {
+          @for (filter of visibleFilters; track filter.value) {
             <button type="button" role="tab" class="status-tab" [class.active]="activeFilter === filter.value" [attr.aria-selected]="activeFilter === filter.value" (click)="selectFilter(filter.value)">
               {{ filter.label }} <span>{{ countFor(filter.value) }}</span>
             </button>
@@ -108,23 +184,27 @@
 
                 <div class="report-controls">
                   <span class="priority-mark" [class]="'priority-mark priority-' + incident.priority.toLowerCase()"><i></i>{{ priorityLabel(incident.priority) }}</span>
-                  <label class="status-control" [for]="'status-' + incident.id">Status
-                    <select [id]="'status-' + incident.id" [value]="incident.status" (change)="changeStatus($event, incident)">
-                      @for (status of statuses; track status) { <option [value]="status">{{ statusLabel(status) }}</option> }
-                    </select>
-                  </label>
-                  <details class="staff-edit">
-                    <summary>Staff update <span aria-hidden="true">+</span></summary>
-                    <div class="staff-fields">
-                      <label [for]="'assignee-' + incident.id">Assigned to
-                        <input [id]="'assignee-' + incident.id" type="text" maxlength="100" placeholder="Name or crew" [value]="editorFor(incident).assignedTo" (input)="editorFor(incident).assignedTo = $any($event.target).value">
-                      </label>
-                      <label [for]="'note-' + incident.id">Short update
-                        <textarea [id]="'note-' + incident.id" rows="2" maxlength="1000" placeholder="What should neighbors know?" [value]="editorFor(incident).staffNote" (input)="editorFor(incident).staffNote = $any($event.target).value"></textarea>
-                      </label>
-                      <button type="button" class="save-note" (click)="saveStaffDetails(incident)">Save update</button>
-                    </div>
-                  </details>
+                  @if (isStaff) {
+                    <label class="status-control" [for]="'status-' + incident.id">Update status
+                      <select [id]="'status-' + incident.id" [value]="incident.status" (change)="changeStatus($event, incident)">
+                        @for (status of statuses; track status) { <option [value]="status">{{ statusLabel(status) }}</option> }
+                      </select>
+                    </label>
+                    <details class="staff-edit">
+                      <summary>Staff update <span aria-hidden="true">+</span></summary>
+                      <div class="staff-fields">
+                        <label [for]="'assignee-' + incident.id">Assigned to
+                          <input [id]="'assignee-' + incident.id" type="text" maxlength="100" placeholder="Name or crew" [value]="editorFor(incident).assignedTo" (input)="editorFor(incident).assignedTo = $any($event.target).value">
+                        </label>
+                        <label [for]="'note-' + incident.id">Short update
+                          <textarea [id]="'note-' + incident.id" rows="2" maxlength="1000" placeholder="What should neighbors know?" [value]="editorFor(incident).staffNote" (input)="editorFor(incident).staffNote = $any($event.target).value"></textarea>
+                        </label>
+                        <button type="button" class="save-note" (click)="saveStaffDetails(incident)">Save update</button>
+                      </div>
+                    </details>
+                  } @else {
+                    <div class="status-readout"><span>Current status</span><strong>{{ statusLabel(incident.status) }}</strong></div>
+                  }
                 </div>
               </article>
             }
@@ -162,7 +242,7 @@
           <input id="reporter-name" class="field-input" type="text" formControlName="reporterName" placeholder="Leave blank to post as a neighbor" maxlength="80">
 
           <button class="submit-button" type="submit" [disabled]="submitting"><span>{{ submitting ? 'Adding report…' : 'Put it on the list' }}</span><span aria-hidden="true">↗</span></button>
-          <p class="form-footnote">Reports are visible on this board. For immediate danger, contact emergency services.</p>
+          <p class="form-footnote">You can report without an account. For immediate danger, contact emergency services.</p>
         </form>
       </aside>
     </div>

@@ -39,8 +39,14 @@ public class IncidentService {
         return repository.findAllByOrderByCreatedAtDesc().stream().map(IncidentResponse::from).toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<IncidentResponse> listMine(UUID reporterUserId) {
+        return repository.findAllByReporterUserIdOrderByCreatedAtDesc(reporterUserId)
+                .stream().map(IncidentResponse::from).toList();
+    }
+
     @Transactional
-    public IncidentResponse create(CreateIncidentRequest request) {
+    public IncidentResponse create(CreateIncidentRequest request, UUID reporterUserId) {
         var triage = triageClient.classify(request);
         Incident incident = new Incident();
         incident.setTitle(request.title().trim());
@@ -52,6 +58,7 @@ public class IncidentService {
         incident.setLatitude(request.latitude());
         incident.setLongitude(request.longitude());
         incident.setReporterName(blankToDefault(request.reporterName(), "Community member"));
+        incident.setReporterUserId(reporterUserId);
         incident.setTriageTags(String.join(",", triage.tags()));
         IncidentResponse response = IncidentResponse.from(repository.saveAndFlush(incident));
         eventPublisher.publishEvent(new IncidentChangedEvent("incident.created", response));

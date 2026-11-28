@@ -1,6 +1,22 @@
 export type IncidentCategory = 'ROADS' | 'LIGHTING' | 'WATER' | 'WASTE' | 'PARKS' | 'OTHER';
 export type IncidentPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
 export type IncidentStatus = 'REPORTED' | 'ACKNOWLEDGED' | 'IN_PROGRESS' | 'RESOLVED';
+export type UserRole = 'RESIDENT' | 'STAFF' | 'ADMIN';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+}
+
+export interface StaffAccount {
+  id: string;
+  displayName: string;
+  email: string;
+  enabled: boolean;
+  createdAt: string;
+}
 
 export interface Incident {
   id: string;

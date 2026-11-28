@@ -1,9 +1,9 @@
 import { Component, OnInit } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { IncidentApiService } from './incident-api.service';
-import { AnalyticsSummary, Incident, IncidentCategory, IncidentDraft, IncidentEvent, IncidentPriority, IncidentStatus } from './incident.model';
+import { AnalyticsSummary, AuthUser, Incident, IncidentCategory, IncidentDraft, IncidentEvent, IncidentPriority, IncidentStatus, StaffAccount } from './incident.model';
 
-type BoardFilter = 'ALL' | 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
+type BoardFilter = 'ALL' | 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'MINE';
 
 @Component({
   selector: 'cornerdesk-root',
@@ -14,6 +14,7 @@ type BoardFilter = 'ALL' | 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
 })
 export class AppComponent implements OnInit {
   incidents: Incident[] = [];
+  myIncidents: Incident[] = [];
   summary: AnalyticsSummary = { total: 0, open: 0, inProgress: 0, resolved: 0, byPriority: {}, byCategory: {} };
   loading = true;
   submitting = false;
@@ -22,6 +23,14 @@ export class AppComponent implements OnInit {
   categoryFilter: IncidentCategory | 'ALL' = 'ALL';
   searchQuery = '';
   toast = '';
+  currentUser: AuthUser | null = null;
+  authOpen = false;
+  authMode: 'login' | 'register' = 'login';
+  authBusy = false;
+  authError = '';
+  adminOpen = false;
+  staffAccounts: StaffAccount[] = [];
+  staffMessage = '';
 
   readonly categories: { value: IncidentCategory; label: string }[] = [
     { value: 'ROADS', label: 'Roads & pavements' },
@@ -39,6 +48,12 @@ export class AppComponent implements OnInit {
     { value: 'RESOLVED', label: 'Sorted' },
   ];
 
+  get visibleFilters(): { value: BoardFilter; label: string }[] {
+    return this.currentUser?.role === 'RESIDENT'
+      ? [...this.filters, { value: 'MINE', label: 'My reports' }]
+      : this.filters;
+  }
+
   readonly statuses: IncidentStatus[] = ['REPORTED', 'ACKNOWLEDGED', 'IN_PROGRESS', 'RESOLVED'];
 
   readonly form = this.formBuilder.nonNullable.group({
@@ -49,19 +64,44 @@ export class AppComponent implements OnInit {
     reporterName: [''],
   });
 
+  readonly loginForm = this.formBuilder.nonNullable.group({
+    email: ['', [Validators.required, Validators.email, Validators.maxLength(160)]],
+    password: ['', [Validators.required, Validators.maxLength(72)]],
+  });
+
+  readonly registerForm = this.formBuilder.nonNullable.group({
+    displayName: ['', [Validators.required, Validators.maxLength(100)]],
+    email: ['', [Validators.required, Validators.email, Validators.maxLength(160)]],
+    password: ['', [Validators.required, Validators.minLength(10), Validators.maxLength(72)]],
+  });
+
+  readonly staffForm = this.formBuilder.nonNullable.group({
+    displayName: ['', [Validators.required, Validators.maxLength(100)]],
+    email: ['', [Validators.required, Validators.email, Validators.maxLength(160)]],
+    password: ['', [Validators.required, Validators.minLength(10), Validators.maxLength(72)]],
+  });
+
   private readonly editors: Record<string, { assignedTo: string; staffNote: string }> = {};
 
   constructor(private readonly api: IncidentApiService, private readonly formBuilder: FormBuilder) {}
 
   ngOnInit(): void {
-    this.refresh();
+    this.api.currentUser().subscribe({
+      next: (user) => {
+        this.currentUser = user;
+        this.refresh();
+        if (this.isAdmin) this.loadStaffAccounts();
+      },
+      error: () => this.refresh(),
+    });
     this.api.connect((state) => (this.connection = state));
     this.api.liveEvents().subscribe((event) => this.onLiveEvent(event));
   }
 
   get visibleIncidents(): Incident[] {
     const query = this.searchQuery.trim().toLocaleLowerCase();
-    return this.incidents.filter((incident) => {
+    const source = this.activeFilter === 'MINE' ? this.myIncidents : this.incidents;
+    return source.filter((incident) => {
       const matchesStatus = this.matchesStatus(incident);
       const matchesCategory = this.categoryFilter === 'ALL' || incident.category === this.categoryFilter;
       const searchable = [incident.title, incident.description, incident.location,
@@ -74,6 +114,94 @@ export class AppComponent implements OnInit {
     return this.incidents.filter((incident) => incident.priority === 'URGENT').length;
   }
 
+  get isStaff(): boolean {
+    return this.currentUser?.role === 'STAFF' || this.currentUser?.role === 'ADMIN';
+  }
+
+  get isAdmin(): boolean {
+    return this.currentUser?.role === 'ADMIN';
+  }
+
+  get roleLabel(): string {
+    return this.currentUser?.role === 'ADMIN' ? 'Administrator'
+      : this.currentUser?.role === 'STAFF' ? 'Response staff' : 'Resident';
+  }
+
+  openAuth(mode: 'login' | 'register' = 'login'): void {
+    this.authMode = mode;
+    this.authOpen = true;
+    this.authError = '';
+  }
+
+  closeAuth(): void {
+    this.authOpen = false;
+    this.authError = '';
+  }
+
+  login(): void {
+    if (this.loginForm.invalid || this.authBusy) {
+      this.loginForm.markAllAsTouched();
+      return;
+    }
+    this.authBusy = true;
+    this.authError = '';
+    this.api.login(this.loginForm.getRawValue()).subscribe({
+      next: (user) => this.finishSignIn(user),
+      error: (error) => this.failAuth(error),
+    });
+  }
+
+  registerResident(): void {
+    if (this.registerForm.invalid || this.authBusy) {
+      this.registerForm.markAllAsTouched();
+      return;
+    }
+    this.authBusy = true;
+    this.authError = '';
+    this.api.registerResident(this.registerForm.getRawValue()).subscribe({
+      next: (user) => this.finishSignIn(user),
+      error: (error) => this.failAuth(error),
+    });
+  }
+
+  logout(): void {
+    this.api.logout().subscribe({
+      next: () => {
+        this.currentUser = null;
+        this.adminOpen = false;
+        this.activeFilter = 'ALL';
+        this.staffAccounts = [];
+        this.myIncidents = [];
+        this.refresh();
+        this.showToast('You are signed out.');
+      },
+      error: () => this.showToast('Could not sign out. Please try again.'),
+    });
+  }
+
+  toggleAdmin(): void {
+    this.adminOpen = !this.adminOpen;
+    if (this.adminOpen) this.loadStaffAccounts();
+  }
+
+  createStaff(): void {
+    if (this.staffForm.invalid || !this.isAdmin) {
+      this.staffForm.markAllAsTouched();
+      return;
+    }
+    this.staffMessage = '';
+    this.api.createStaff(this.staffForm.getRawValue()).subscribe({
+      next: () => {
+        this.staffForm.reset({ displayName: '', email: '', password: '' });
+        this.staffMessage = 'Staff account created.';
+        this.loadStaffAccounts();
+      },
+      error: (error) => {
+        this.staffMessage = error?.status === 409 ? 'That email already has an account.' : 'Could not create the staff account.';
+      },
+    });
+  }
+
   selectFilter(filter: BoardFilter): void {
     this.activeFilter = filter;
   }
@@ -84,6 +212,7 @@ export class AppComponent implements OnInit {
 
   countFor(filter: BoardFilter): number {
     if (filter === 'ALL') return this.incidents.length;
+    if (filter === 'MINE') return this.myIncidents.length;
     if (filter === 'OPEN') return this.incidents.filter((incident) => incident.status === 'REPORTED' || incident.status === 'ACKNOWLEDGED').length;
     return this.incidents.filter((incident) => incident.status === filter).length;
   }
@@ -101,10 +230,17 @@ export class AppComponent implements OnInit {
       return;
     }
     this.submitting = true;
-    const draft: IncidentDraft = { ...this.form.getRawValue(), latitude: null, longitude: null };
+    const values = this.form.getRawValue();
+    const draft: IncidentDraft = {
+      ...values,
+      reporterName: values.reporterName.trim() || (this.currentUser?.role === 'RESIDENT' ? this.currentUser.displayName : ''),
+      latitude: null,
+      longitude: null,
+    };
     this.api.create(draft).subscribe({
       next: (incident) => {
         this.mergeIncident(incident);
+        if (this.currentUser?.role === 'RESIDENT') this.mergeIntoMine(incident);
         this.form.reset({ title: '', description: '', category: 'ROADS', location: '', reporterName: '' });
         this.activeFilter = 'ALL';
         this.categoryFilter = 'ALL';
@@ -173,6 +309,7 @@ export class AppComponent implements OnInit {
       next: (incidents) => {
         this.incidents = incidents;
         this.loading = false;
+        this.refreshMyReports();
         this.refreshSummary();
       },
       error: () => {
@@ -184,6 +321,7 @@ export class AppComponent implements OnInit {
 
   private matchesStatus(incident: Incident): boolean {
     if (this.activeFilter === 'ALL') return true;
+    if (this.activeFilter === 'MINE') return true;
     if (this.activeFilter === 'OPEN') return incident.status === 'REPORTED' || incident.status === 'ACKNOWLEDGED';
     return incident.status === this.activeFilter;
   }
@@ -197,7 +335,53 @@ export class AppComponent implements OnInit {
 
   private onLiveEvent(event: IncidentEvent): void {
     this.mergeIncident(event.incident);
+    this.refreshMyReports();
     this.refreshSummary();
+  }
+
+  private refreshMyReports(): void {
+    if (this.currentUser?.role !== 'RESIDENT') {
+      this.myIncidents = [];
+      if (this.activeFilter === 'MINE') this.activeFilter = 'ALL';
+      return;
+    }
+    this.api.myReports().subscribe({
+      next: (incidents) => (this.myIncidents = incidents),
+      error: () => (this.myIncidents = []),
+    });
+  }
+
+  private mergeIntoMine(incident: Incident): void {
+    const index = this.myIncidents.findIndex((item) => item.id === incident.id);
+    if (index === -1) this.myIncidents = [incident, ...this.myIncidents];
+    else this.myIncidents = this.myIncidents.map((item) => (item.id === incident.id ? incident : item));
+  }
+
+  private finishSignIn(user: AuthUser): void {
+    this.currentUser = user;
+    this.authBusy = false;
+    this.authOpen = false;
+    this.authError = '';
+    this.loginForm.reset({ email: '', password: '' });
+    this.registerForm.reset({ displayName: '', email: '', password: '' });
+    this.refresh();
+    if (this.isAdmin) this.loadStaffAccounts();
+    this.showToast(`Signed in as ${this.roleLabel.toLowerCase()}.`);
+  }
+
+  private failAuth(error: { status?: number }): void {
+    this.authBusy = false;
+    this.authError = error?.status === 401 ? 'Email or password did not match.'
+      : error?.status === 409 ? 'An account with that email already exists.'
+        : 'Could not complete sign in. Check that Spring Boot is running.';
+  }
+
+  private loadStaffAccounts(): void {
+    if (!this.isAdmin) return;
+    this.api.staffAccounts().subscribe({
+      next: (accounts) => (this.staffAccounts = accounts),
+      error: () => (this.staffMessage = 'Could not load staff accounts.'),
+    });
   }
 
   private mergeIncident(incident: Incident): void {

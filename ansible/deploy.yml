@@ -11,6 +11,8 @@
     database_password: "{{ lookup('env', 'DATABASE_PASSWORD') }}"
     django_secret_key: "{{ lookup('env', 'DJANGO_SECRET_KEY') }}"
     cors_allowed_origin: "{{ lookup('env', 'CORS_ALLOWED_ORIGIN') }}"
+    bootstrap_admin_email: "{{ lookup('env', 'BOOTSTRAP_ADMIN_EMAIL') }}"
+    bootstrap_admin_password: "{{ lookup('env', 'BOOTSTRAP_ADMIN_PASSWORD') }}"
   tasks:
     - name: Require deployment secrets
       ansible.builtin.assert:
@@ -20,7 +22,9 @@
           - database_password | length > 0
           - django_secret_key | length > 40
           - cors_allowed_origin is match('^https://')
-        fail_msg: Set the database and Django Jenkins credentials and an HTTPS CloudFront origin.
+          - bootstrap_admin_email | length > 0
+          - bootstrap_admin_password is match('^[A-Za-z0-9_-]{12,72}$')
+        fail_msg: Set database and Django secrets, an HTTPS CloudFront origin, and the initial administrator Jenkins credential.
 
     - name: Install runtime packages
       ansible.builtin.apt:

@@ -31,4 +31,9 @@ public record IncidentResponse(
                 incident.getReporterName(), incident.getAssignedTo(), incident.getTriageTags(),
                 incident.getStaffNote(), incident.getCreatedAt(), incident.getUpdatedAt());
     }
+
+    public IncidentResponse publicView() {
+        return new IncidentResponse(id, title, description, category, priority, status, location,
+                latitude, longitude, reporterName, null, triageTags, null, createdAt, updatedAt);
+    }
 }

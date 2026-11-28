@@ -52,6 +52,7 @@ pipeline {
                     usernamePassword(credentialsId: 'civic-database-credentials', usernameVariable: 'DATABASE_USERNAME', passwordVariable: 'DATABASE_PASSWORD'),
                     string(credentialsId: 'civic-django-secret', variable: 'DJANGO_SECRET_KEY'),
                     string(credentialsId: 'civic-cors-origin', variable: 'CORS_ALLOWED_ORIGIN'),
+                    usernamePassword(credentialsId: 'civic-bootstrap-admin', usernameVariable: 'BOOTSTRAP_ADMIN_EMAIL', passwordVariable: 'BOOTSTRAP_ADMIN_PASSWORD'),
                     string(credentialsId: 'civic-frontend-bucket', variable: 'S3_BUCKET'),
                     string(credentialsId: 'civic-cloudfront-id', variable: 'CLOUDFRONT_DISTRIBUTION_ID')
                 ]) {

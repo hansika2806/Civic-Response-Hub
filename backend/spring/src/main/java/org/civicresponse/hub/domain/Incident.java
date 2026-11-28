@@ -44,6 +44,8 @@ public class Incident {
     @Column(length = 80)
     private String reporterName;
 
+    private UUID reporterUserId;
+
     @Column(length = 100)
     private String assignedTo;
 
@@ -91,6 +93,8 @@ public class Incident {
     public void setLongitude(Double longitude) { this.longitude = longitude; }
     public String getReporterName() { return reporterName; }
     public void setReporterName(String reporterName) { this.reporterName = reporterName; }
+    public UUID getReporterUserId() { return reporterUserId; }
+    public void setReporterUserId(UUID reporterUserId) { this.reporterUserId = reporterUserId; }
     public String getAssignedTo() { return assignedTo; }
     public void setAssignedTo(String assignedTo) { this.assignedTo = assignedTo; }
     public String getTriageTags() { return triageTags; }
