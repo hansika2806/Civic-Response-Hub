@@ -1,0 +1,23 @@
+# Java / Maven
+backend/spring/target/
+*.class
+backend/triage-dist.tar.gz
+
+# Python
+__pycache__/
+*.py[cod]
+backend/triage/.venv/
+backend/triage/db.sqlite3
+.pytest_cache/
+
+# Angular / Node
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+
+# Local secrets and deployment artifacts
+ansible/inventory.ini
+ansible/private-vars.yml
+*.pem
+*.key
+.env

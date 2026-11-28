@@ -1,0 +1,169 @@
+---
+- name: Configure and deploy Civic Response Hub backend
+  hosts: response_api
+  become: true
+  vars:
+    app_root: /opt/civic-response
+    triage_root: /opt/civic-response/triage
+    app_user: civicresponse
+    database_url: "{{ lookup('env', 'DATABASE_URL') }}"
+    database_username: "{{ lookup('env', 'DATABASE_USERNAME') }}"
+    database_password: "{{ lookup('env', 'DATABASE_PASSWORD') }}"
+    django_secret_key: "{{ lookup('env', 'DJANGO_SECRET_KEY') }}"
+    cors_allowed_origin: "{{ lookup('env', 'CORS_ALLOWED_ORIGIN') }}"
+  tasks:
+    - name: Require deployment secrets
+      ansible.builtin.assert:
+        that:
+          - database_url | length > 0
+          - database_username | length > 0
+          - database_password | length > 0
+          - django_secret_key | length > 40
+          - cors_allowed_origin is match('^https://')
+        fail_msg: Set the database and Django Jenkins credentials and an HTTPS CloudFront origin.
+
+    - name: Install runtime packages
+      ansible.builtin.apt:
+        name:
+          - nginx
+          - openjdk-21-jre-headless
+          - python3
+          - python3-venv
+        state: present
+        update_cache: true
+
+    - name: Create service account
+      ansible.builtin.user:
+        name: "{{ app_user }}"
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
+
+    - name: Create application directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0750"
+      loop:
+        - "{{ app_root }}"
+        - "{{ triage_root }}"
+
+    - name: Copy Spring Boot artifact
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../backend/spring/target/civic-response-api.jar"
+        dest: "{{ app_root }}/civic-response-api.jar"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0640"
+
+    - name: Copy Django triage service archive
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../backend/triage-dist.tar.gz"
+        dest: /tmp/civic-response-triage.tar.gz
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Extract Django triage service source
+      ansible.builtin.unarchive:
+        src: /tmp/civic-response-triage.tar.gz
+        dest: "{{ triage_root }}"
+        remote_src: true
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+
+    - name: Remove Django source archive
+      ansible.builtin.file:
+        path: /tmp/civic-response-triage.tar.gz
+        state: absent
+
+    - name: Create Django virtual environment
+      ansible.builtin.command:
+        cmd: "python3 -m venv {{ app_root }}/venv"
+        creates: "{{ app_root }}/venv/bin/python"
+
+    - name: Install Django service dependencies
+      ansible.builtin.pip:
+        requirements: "{{ triage_root }}/requirements.txt"
+        virtualenv: "{{ app_root }}/venv"
+        virtualenv_command: "python3 -m venv"
+
+    - name: Configure Spring Boot environment
+      ansible.builtin.template:
+        src: templates/api.env.j2
+        dest: /etc/civic-response-api.env
+        owner: root
+        group: "{{ app_user }}"
+        mode: "0640"
+      no_log: true
+
+    - name: Configure Django environment
+      ansible.builtin.template:
+        src: templates/triage.env.j2
+        dest: /etc/civic-response-triage.env
+        owner: root
+        group: "{{ app_user }}"
+        mode: "0640"
+      no_log: true
+
+    - name: Install Spring Boot service unit
+      ansible.builtin.template:
+        src: templates/civic-response-api.service.j2
+        dest: /etc/systemd/system/civic-response-api.service
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install Django service unit
+      ansible.builtin.template:
+        src: templates/civic-response-triage.service.j2
+        dest: /etc/systemd/system/civic-response-triage.service
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Configure Nginx reverse proxy
+      ansible.builtin.template:
+        src: templates/civic-response.nginx.j2
+        dest: /etc/nginx/sites-available/civic-response
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart Nginx
+
+    - name: Enable Nginx site
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/civic-response
+        dest: /etc/nginx/sites-enabled/civic-response
+        state: link
+      notify: Restart Nginx
+
+    - name: Remove default Nginx site
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: Restart Nginx
+
+    - name: Enable and restart backend services
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: restarted
+        daemon_reload: true
+      loop:
+        - civic-response-triage
+        - civic-response-api
+
+    - name: Ensure Nginx is enabled and running
+      ansible.builtin.systemd:
+        name: nginx
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Restart Nginx
+      ansible.builtin.systemd:
+        name: nginx
+        state: restarted

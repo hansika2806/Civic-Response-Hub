@@ -1,0 +1,20 @@
+[Unit]
+Description=Civic Response Hub Django triage service
+After=network.target
+
+[Service]
+Type=simple
+User={{ app_user }}
+Group={{ app_user }}
+WorkingDirectory={{ triage_root }}
+EnvironmentFile=/etc/civic-response-triage.env
+ExecStart={{ app_root }}/venv/bin/gunicorn --workers 2 --bind 127.0.0.1:8001 civic_triage.wsgi:application
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
